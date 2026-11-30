@@ -2,7 +2,9 @@ using System.Text;
 using FirebaseAdmin;
 using Google.Apis.Auth.OAuth2;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using QatarLearningBackend.Data;
@@ -200,6 +202,36 @@ app.UseSwaggerUI(options =>
         "Qatar Learning Platform API V1");
 
     options.RoutePrefix = "swagger";
+});
+
+// ------------------------------------------------------------
+// Chat media (images, videos, voice notes)
+// ------------------------------------------------------------
+// Files uploaded through POST /api/chat/send are stored in the
+// "uploads" folder next to the app and served from /uploads.
+// Only the /uploads folder is exposed; /secrets is never served.
+var uploadsRoot = Path.Combine(app.Environment.ContentRootPath, "uploads");
+Directory.CreateDirectory(uploadsRoot);
+
+var contentTypes = new FileExtensionContentTypeProvider();
+contentTypes.Mappings[".heic"] = "image/heic";
+contentTypes.Mappings[".webp"] = "image/webp";
+contentTypes.Mappings[".mov"] = "video/quicktime";
+contentTypes.Mappings[".3gp"] = "video/3gpp";
+contentTypes.Mappings[".m4a"] = "audio/mp4";
+contentTypes.Mappings[".aac"] = "audio/aac";
+contentTypes.Mappings[".amr"] = "audio/amr";
+contentTypes.Mappings[".opus"] = "audio/ogg";
+contentTypes.Mappings[".ogg"] = "audio/ogg";
+
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new PhysicalFileProvider(uploadsRoot),
+    RequestPath = "/uploads",
+    ContentTypeProvider = contentTypes,
+    // Only whitelisted extensions are ever stored, so this is safe.
+    ServeUnknownFileTypes = true,
+    DefaultContentType = "application/octet-stream"
 });
 
 app.UseCors("AllowAll");

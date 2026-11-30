@@ -14,6 +14,7 @@ namespace QatarLearningBackend.Data
         public DbSet<Course> Courses => Set<Course>();
         public DbSet<Notification> Notifications => Set<Notification>();
         public DbSet<DeviceToken> DeviceTokens => Set<DeviceToken>();
+        public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -64,6 +65,13 @@ namespace QatarLearningBackend.Data
 
             modelBuilder.Entity<DeviceToken>()
                 .HasIndex(d => d.UserId);
+
+            // Chat: fast conversation lookups in both directions (me -> other, other -> me)
+            modelBuilder.Entity<ChatMessage>()
+                .HasIndex(m => new { m.SenderId, m.ReceiverId });
+
+            modelBuilder.Entity<ChatMessage>()
+                .HasIndex(m => new { m.ReceiverId, m.SenderId });
         }
     }
 }
