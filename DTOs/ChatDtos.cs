@@ -59,4 +59,37 @@ namespace QatarLearningBackend.DTOs
         /// <summary>Qatar local time.</summary>
         public DateTime CreatedAt { get; set; }
     }
+
+    /// <summary>One row of the chats list (GET /api/chat/conversations).</summary>
+    public class ChatConversationDto
+    {
+        /// <summary>The other person's user id: use it as receiverId (send) and otherUserId (messages).</summary>
+        public int OtherUserId { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+
+        /// <summary>Teacher or Student.</summary>
+        public string Role { get; set; } = string.Empty;
+
+        public ConversationLastMessageDto LastMessage { get; set; } = new();
+
+        /// <summary>Messages from the other person to me that are not read yet.</summary>
+        public int UnreadCount { get; set; }
+    }
+
+    public class ConversationLastMessageDto
+    {
+        public int Id { get; set; }
+
+        /// <summary>text, image, video, location or voice.</summary>
+        public string Type { get; set; } = string.Empty;
+
+        /// <summary>The text, or a caption / label. Can be null for non-text messages.</summary>
+        public string? Text { get; set; }
+
+        public bool IsMine { get; set; }
+
+        /// <summary>UTC, ISO 8601 (ends with Z).</summary>
+        public DateTime CreatedAt { get; set; }
+    }
 }

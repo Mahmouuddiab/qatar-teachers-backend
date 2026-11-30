@@ -15,6 +15,7 @@ namespace QatarLearningBackend.Controllers
     /// GET  /api/chat/messages  fetch the conversation with one user
     /// PUT  /api/chat/read      mark everything the other user sent me as read
     /// GET  /api/chat/seen      how far the other user has read my messages ("seen")
+    /// GET  /api/chat/conversations  chats list: one row per person I have messages with
     /// </summary>
     [Route("api/chat")]
     [ApiController]
@@ -366,6 +367,133 @@ namespace QatarLearningBackend.Controllers
             var lastSeenId = await seenQuery.MaxAsync(m => (int?)m.Id) ?? 0;
 
             return Ok(new { lastSeenMessageId = lastSeenId });
+        }
+
+        // =====================================================================
+        // CONVERSATIONS (chats list)
+        // =====================================================================
+
+        private const int MaxConversationsPageSize = 50;
+
+        /// <summary>
+        /// The chats list: one row per person I have exchanged messages with, newest first.
+        /// Works the same for teachers and students: the user comes from the token only.
+        /// GET /api/chat/conversations?page=1&amp;pageSize=20
+        /// </summary>
+        [HttpGet("conversations")]
+        public async Task<IActionResult> GetConversations(
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 20)
+        {
+            var me = CurrentUserId;
+            if (me == 0)
+                return Unauthorized(new { message = "Invalid token: user id claim is missing." });
+
+            if (page < 1)
+                return BadRequest(new { message = "page must be 1 or greater." });
+
+            if (pageSize < 1 || pageSize > MaxConversationsPageSize)
+                return BadRequest(new { message = $"pageSize must be between 1 and {MaxConversationsPageSize}." });
+
+            // Messages I sent: one group per receiver.
+            var sent = await _context.ChatMessages.AsNoTracking()
+                .Where(m => m.SenderId == me)
+                .GroupBy(m => m.ReceiverId)
+                .Select(g => new
+                {
+                    OtherId = g.Key,
+                    LastCreatedAt = g.Max(m => m.CreatedAt),
+                    LastId = g.Max(m => m.Id)
+                })
+                .ToListAsync();
+
+            // Messages sent to me: one group per sender, with how many are still unread.
+            var received = await _context.ChatMessages.AsNoTracking()
+                .Where(m => m.ReceiverId == me)
+                .GroupBy(m => m.SenderId)
+                .Select(g => new
+                {
+                    OtherId = g.Key,
+                    LastCreatedAt = g.Max(m => m.CreatedAt),
+                    LastId = g.Max(m => m.Id),
+                    Unread = g.Count(m => !m.IsRead)
+                })
+                .ToListAsync();
+
+            // Merge both directions into one entry per other person.
+            // The newest message of a pair is the one with the highest id.
+            var rows = new Dictionary<int, (DateTime LastCreatedAt, int LastId, int Unread)>();
+
+            foreach (var s in sent)
+                rows[s.OtherId] = (s.LastCreatedAt, s.LastId, 0);
+
+            foreach (var r in received)
+            {
+                if (rows.TryGetValue(r.OtherId, out var existing))
+                {
+                    var lastCreatedAt = r.LastId > existing.LastId ? r.LastCreatedAt : existing.LastCreatedAt;
+                    rows[r.OtherId] = (lastCreatedAt, Math.Max(r.LastId, existing.LastId), r.Unread);
+                }
+                else
+                {
+                    rows[r.OtherId] = (r.LastCreatedAt, r.LastId, r.Unread);
+                }
+            }
+
+            // Newest last message first, then paginate.
+            var offset = (int)Math.Min((long)(page - 1) * pageSize, rows.Count);
+
+            var pageRows = rows
+                .OrderByDescending(r => r.Value.LastCreatedAt)
+                .ThenByDescending(r => r.Value.LastId)
+                .Skip(offset)
+                .Take(pageSize)
+                .ToList();
+
+            if (pageRows.Count == 0)
+                return Ok(new List<ChatConversationDto>());
+
+            var lastIds = pageRows.Select(r => r.Value.LastId).ToList();
+            var otherIds = pageRows.Select(r => r.Key).ToList();
+
+            // Only messages I take part in, even though the ids already come from my own groups.
+            var lastMessages = await _context.ChatMessages.AsNoTracking()
+                .Where(m => lastIds.Contains(m.Id) && (m.SenderId == me || m.ReceiverId == me))
+                .ToDictionaryAsync(m => m.Id);
+
+            var users = await _context.Users.AsNoTracking()
+                .Where(u => otherIds.Contains(u.Id))
+                .Select(u => new { u.Id, u.FullName, u.Role })
+                .ToDictionaryAsync(u => u.Id);
+
+            var result = new List<ChatConversationDto>();
+
+            foreach (var row in pageRows)
+            {
+                if (!lastMessages.TryGetValue(row.Value.LastId, out var last))
+                    continue;
+
+                users.TryGetValue(row.Key, out var other);
+
+                result.Add(new ChatConversationDto
+                {
+                    OtherUserId = row.Key,
+                    Name = other?.FullName ?? string.Empty,
+                    Role = other?.Role ?? string.Empty,
+                    LastMessage = new ConversationLastMessageDto
+                    {
+                        Id = last.Id,
+                        Type = last.Type,
+                        Text = last.Text,
+                        IsMine = last.SenderId == me,
+                        // Stored as Qatar local time (UTC+3); this endpoint returns UTC (ends with Z).
+                        CreatedAt = DateTime.SpecifyKind(last.CreatedAt.AddHours(-3), DateTimeKind.Utc)
+                    },
+                    UnreadCount = row.Value.Unread
+                });
+            }
+
+            return Ok(result);
         }
     }
 }
