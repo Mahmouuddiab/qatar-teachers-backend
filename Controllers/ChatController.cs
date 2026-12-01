@@ -6,16 +6,17 @@ using Microsoft.EntityFrameworkCore;
 using QatarLearningBackend.Data;
 using QatarLearningBackend.DTOs;
 using QatarLearningBackend.Models;
+using QatarLearningBackend.Services;
 
 namespace QatarLearningBackend.Controllers
 {
     /// <summary>
     /// Chat between a student and a teacher (a student can only chat with a teacher and vice versa).
-    /// POST /api/chat/send      send text / image / video / location / voice (multipart/form-data)
-    /// GET  /api/chat/messages  fetch the conversation with one user
-    /// PUT  /api/chat/read      mark everything the other user sent me as read
-    /// GET  /api/chat/seen      how far the other user has read my messages ("seen")
-    /// GET  /api/chat/conversations  chats list: one row per person I have messages with
+    /// POST /api/chat/send            send text / image / video / location / voice (multipart/form-data)
+    /// GET  /api/chat/messages        fetch the conversation with one user
+    /// PUT  /api/chat/read            mark everything the other user sent me as read
+    /// GET  /api/chat/seen            how far the other user has read my messages ("seen")
+    /// GET  /api/chat/conversations   chats list: one row per person I have messages with
     /// </summary>
     [Route("api/chat")]
     [ApiController]
@@ -48,11 +49,22 @@ namespace QatarLearningBackend.Controllers
 
         private readonly AppDbContext _context;
         private readonly IWebHostEnvironment _env;
+        private readonly INotificationService _notifications;
+        private readonly IFcmPushService _push;
+        private readonly ILogger<ChatController> _logger;
 
-        public ChatController(AppDbContext context, IWebHostEnvironment env)
+        public ChatController(
+            AppDbContext context,
+            IWebHostEnvironment env,
+            INotificationService notifications,
+            IFcmPushService push,
+            ILogger<ChatController> logger)
         {
             _context = context;
             _env = env;
+            _notifications = notifications;
+            _push = push;
+            _logger = logger;
         }
 
         // ---------------------------------------------------------------------
@@ -122,6 +134,7 @@ namespace QatarLearningBackend.Controllers
         /// <summary>
         /// Send a message to a teacher / student. multipart/form-data fields:
         /// receiverId, type (text|image|video|location|voice), text, file, latitude, longitude, durationSeconds.
+        /// The receiver gets an in-app notification and a push notification.
         /// </summary>
         [HttpPost("send")]
         [Consumes("multipart/form-data")]
@@ -213,8 +226,12 @@ namespace QatarLearningBackend.Controllers
 
             _context.ChatMessages.Add(chat);
 
+            Notification notification;
+
             try
             {
+                // The message and its notification are saved together.
+                notification = await _notifications.NewChatMessageAsync(chat);
                 await _context.SaveChangesAsync();
             }
             catch
@@ -224,7 +241,34 @@ namespace QatarLearningBackend.Controllers
                 throw;
             }
 
+            await TrySendPushAsync(notification);
+
             return CreatedAtAction(nameof(GetMessages), new { otherUserId = form.ReceiverId }, ToDto(chat, me));
+        }
+
+        /// <summary>
+        /// The message is already saved, so a push failure must not fail the request
+        /// (the app would retry and send the message twice).
+        /// </summary>
+        private async Task TrySendPushAsync(Notification notification)
+        {
+            try
+            {
+                await _push.SendToUserAsync(
+                    notification.UserId,
+                    notification.Title,
+                    notification.Body,
+                    notification.Type,
+                    notificationId: notification.Id,
+                    senderId: notification.SenderId);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogError(
+                    exception,
+                    "Chat push failed for user {UserId}.",
+                    notification.UserId);
+            }
         }
 
         // =====================================================================
@@ -233,10 +277,10 @@ namespace QatarLearningBackend.Controllers
 
         /// <summary>
         /// The conversation between me and one user, oldest first.
-        ///   ?otherUserId=5                    latest 50 messages
-        ///   ?otherUserId=5&amp;beforeId=120   older messages (scroll up)
-        ///   ?otherUserId=5&amp;afterId=130    only new messages (polling)
-        ///   &amp;pageSize=50                  max 100
+        /// ?otherUserId=5                    latest 50 messages
+        /// ?otherUserId=5&amp;beforeId=120   older messages (scroll up)
+        /// ?otherUserId=5&amp;afterId=130    only new messages (polling)
+        /// &amp;pageSize=50                   max 100
         /// Messages sent to me in the returned page are marked as read.
         /// </summary>
         [HttpGet("messages")]
@@ -303,7 +347,8 @@ namespace QatarLearningBackend.Controllers
         // =====================================================================
 
         /// <summary>
-        /// "I have read the conversation": marks every message the other user sent me as read.
+        /// "I have read the conversation": marks every message the other user sent me as read,
+        /// and the chat notifications from that user.
         /// Call it when the chat screen opens and whenever new messages arrive while it is open.
         /// PUT /api/chat/read?otherUserId=5
         /// </summary>
@@ -327,7 +372,17 @@ namespace QatarLearningBackend.Controllers
             foreach (var m in unread)
                 m.IsRead = true;
 
-            if (unread.Count > 0)
+            var unreadNotifications = await _context.Notifications
+                .Where(n => n.UserId == me
+                            && n.SenderId == otherUserId
+                            && n.Type == NotificationTypes.NewMessage
+                            && !n.IsRead)
+                .ToListAsync();
+
+            foreach (var n in unreadNotifications)
+                n.IsRead = true;
+
+            if (unread.Count > 0 || unreadNotifications.Count > 0)
                 await _context.SaveChangesAsync();
 
             return Ok(new { updated = unread.Count });

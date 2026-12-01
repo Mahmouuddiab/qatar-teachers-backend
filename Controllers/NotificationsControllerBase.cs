@@ -64,6 +64,7 @@ namespace QatarLearningBackend.Controllers
                     Body = n.Body,
                     Type = n.Type,
                     BookingId = n.BookingId,
+                    SenderId = n.SenderId,
                     IsRead = n.IsRead,
                     CreatedAt = n.CreatedAt
                 })

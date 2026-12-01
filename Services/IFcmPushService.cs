@@ -8,5 +8,6 @@ public interface IFcmPushService
         string body,
         string type,
         int? bookingId = null,
-        int? notificationId = null);
+        int? notificationId = null,
+        int? senderId = null);
 }

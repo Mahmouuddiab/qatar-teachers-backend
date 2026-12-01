@@ -32,6 +32,9 @@ namespace QatarLearningBackend.Models
         [ForeignKey("BookingId")]
         public Booking? Booking { get; set; }
 
+        /// <summary>Who sent the chat message (null for non-chat notifications).</summary>
+        public int? SenderId { get; set; }
+
         public bool IsRead { get; set; }
 
         /// <summary>Qatar local time (UTC+3), same convention as the rest of the API.</summary>
@@ -48,5 +51,8 @@ namespace QatarLearningBackend.Models
         public const string BookingConfirmed = "BookingConfirmed";
         public const string BookingRejected = "BookingRejected";
         public const string SessionCompleted = "SessionCompleted";
+
+        // Sent to the teacher or the student
+        public const string NewMessage = "NewMessage";
     }
 }

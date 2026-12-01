@@ -29,7 +29,8 @@ public sealed class FcmPushService : IFcmPushService
         string body,
         string type,
         int? bookingId = null,
-        int? notificationId = null)
+        int? notificationId = null,
+        int? senderId = null)
     {
         // Firebase may not be initialized (missing key on the server).
         if (FirebaseApp.DefaultInstance == null)
@@ -67,6 +68,9 @@ public sealed class FcmPushService : IFcmPushService
 
         if (bookingId.HasValue)
             data["bookingId"] = bookingId.Value.ToString();
+
+        if (senderId.HasValue)
+            data["senderId"] = senderId.Value.ToString();
 
         // Track IDs so we never need to name the entity type.
         var tokenIdsToRemove = new List<int>();
@@ -162,7 +166,7 @@ public sealed class FcmPushService : IFcmPushService
             }
             catch (Exception exception)
             {
-                // Never let a push failure break the booking request.
+                // Never let a push failure break the request.
                 _logger.LogError(
                     exception,
                     "Unexpected error while sending FCM. " +

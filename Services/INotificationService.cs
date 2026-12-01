@@ -15,4 +15,7 @@ public interface INotificationService
 
     Task<Notification> SessionCompletedAsync(
         Booking booking);
+
+    Task<Notification> NewChatMessageAsync(
+        ChatMessage message);
 }

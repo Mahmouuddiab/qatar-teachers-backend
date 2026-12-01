@@ -494,3 +494,10 @@ appsettings.json
 appsettings.Production.json
 uploads/
 secrets/
+
+appsettings*.json
+secrets/
+*firebase-admin*.json
+uploads/
+bin/
+obj/
