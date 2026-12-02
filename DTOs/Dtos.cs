@@ -42,4 +42,21 @@ namespace QatarLearningBackend.DTOs
         string CurrentPassword,
         string NewPassword
     );
+
+    // Forgot password (Email OTP)
+    public record ForgotPasswordDto(
+        string Email
+    );
+
+    public record VerifyResetOtpDto(
+        string Email,
+        string Otp
+    );
+
+    public record ResetPasswordDto(
+        string Email,
+        string ResetToken,
+        string NewPassword,
+        string ConfirmPassword
+    );
 }

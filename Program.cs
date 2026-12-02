@@ -130,6 +130,14 @@ builder.Services.AddScoped<
     IFcmPushService,
     FcmPushService>();
 
+// Sends emails (password reset OTP) over SMTP.
+builder.Services.Configure<EmailSettings>(
+    builder.Configuration.GetSection("Email"));
+
+builder.Services.AddScoped<
+    IEmailService,
+    EmailService>();
+
 // ------------------------------------------------------------
 // JWT Authentication
 // ------------------------------------------------------------

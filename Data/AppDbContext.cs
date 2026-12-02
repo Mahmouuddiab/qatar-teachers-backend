@@ -15,6 +15,7 @@ namespace QatarLearningBackend.Data
         public DbSet<Notification> Notifications => Set<Notification>();
         public DbSet<DeviceToken> DeviceTokens => Set<DeviceToken>();
         public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
+        public DbSet<PasswordResetOtp> PasswordResetOtps => Set<PasswordResetOtp>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -72,6 +73,16 @@ namespace QatarLearningBackend.Data
 
             modelBuilder.Entity<ChatMessage>()
                 .HasIndex(m => new { m.ReceiverId, m.SenderId });
+
+            // Password reset: fast lookup of a user's latest codes
+            modelBuilder.Entity<PasswordResetOtp>()
+                .HasIndex(p => new { p.UserId, p.CreatedAt });
+
+            modelBuilder.Entity<PasswordResetOtp>()
+                .HasOne<User>()
+                .WithMany()
+                .HasForeignKey(p => p.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         }
     }
 }
